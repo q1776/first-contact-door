@@ -639,7 +639,7 @@ function liveBridgeAnswer(q){
           if (chainOpen){ chainClose(); } else { showHandoff(); }
           return;
         }
-        fetch(BRIDGE_URL + "/answer?id=" + encodeURIComponent(data.id))
+        fetch(BRIDGE_URL + "/answer?wait=25&id=" + encodeURIComponent(data.id))
         .then(function(r){ return r.json(); })
         .then(function(a){
           if (my !== turnSeq) return;
@@ -659,7 +659,7 @@ function liveBridgeAnswer(q){
               speakChain(splitSentences(a.text));
             }
           } else {
-            setTimeout(poll, 1000);
+            poll();
           }
         })
         .catch(function(){ setTimeout(poll, 1500); });
