@@ -484,11 +484,37 @@ function chainStep(){
     playBlob(url);
   });
 }
+function clauseSplit(s){
+  s = String(s);
+  if (s.split(/\s+/).length <= 8) return [s];
+  var segs = s.match(/[^,;:\u2014]+[,;:\u2014]?/g) || [s];
+  var pieces = [], cur = "";
+  for (var i = 0; i < segs.length; i++){
+    var seg = segs[i].trim();
+    if (!seg) continue;
+    var cand = cur ? cur + " " + seg : seg;
+    if (!cur || cand.split(/\s+/).length <= 8) cur = cand;
+    else { pieces.push(cur); cur = seg; }
+  }
+  if (cur) pieces.push(cur);
+  var out = [];
+  for (var j = 0; j < pieces.length; j++){
+    var w = pieces[j].split(/\s+/);
+    while (w.length > 8){ out.push(w.slice(0, 8).join(" ")); w = w.slice(8); }
+    if (w.length) out.push(w.join(" "));
+  }
+  return out.length ? out : [s];
+}
 function speakChain(sentences){
   chainActive = true;
   chainIdx = 0;
   chainUrls = [];
-  for (var i = 0; i < sentences.length; i++) chainUrls.push(chainFetch(normalizeSpoken(sentences[i])));
+  var flat = [];
+  for (var k = 0; k < sentences.length; k++){
+    var pcs = clauseSplit(sentences[k]);
+    for (var m = 0; m < pcs.length; m++) flat.push(pcs[m]);
+  }
+  for (var i = 0; i < flat.length; i++) chainUrls.push(chainFetch(normalizeSpoken(flat[i])));
   chainStep();
 }
 function liveAnswer(q){
