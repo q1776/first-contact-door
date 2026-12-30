@@ -631,20 +631,37 @@ function liveBridgeAnswer(q){
     }
     if (data && data.queued && data.id){
       var deadline = Date.now() + 150000;
+      var leadText = null, chainOpen = false;
       var poll = function(){
         if (my !== turnSeq) return;
-        if (Date.now() > deadline){ showHandoff(); return; }
+        if (Date.now() > deadline){
+          if (chainOpen){ chainClose(); } else { showHandoff(); }
+          return;
+        }
         fetch(RELAY_URL + "/answer?id=" + encodeURIComponent(data.id))
         .then(function(r){ return r.json(); })
         .then(function(a){
           if (my !== turnSeq) return;
+          if (a && a.lead && !chainOpen){
+            leadText = a.lead; chainOpen = true;
+            startChain(splitSentences(a.lead));
+          }
           if (a && a.ready && a.text){
-            speakChain(splitSentences(a.text));
+            if (chainOpen){
+              var rest = a.text;
+              if (leadText && rest.indexOf(leadText) === 0){
+                rest = rest.slice(leadText.length).replace(/^\s+/, "");
+              }
+              if (rest) chainAppend(splitSentences(rest));
+              chainClose();
+            } else {
+              speakChain(splitSentences(a.text));
+            }
           } else {
-            setTimeout(poll, 1200);
+            setTimeout(poll, 1000);
           }
         })
-        .catch(function(){ setTimeout(poll, 2000); });
+        .catch(function(){ setTimeout(poll, 1500); });
       };
       poll();
       return;
