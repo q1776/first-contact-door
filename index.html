@@ -322,6 +322,7 @@ var HELP = "From the approved record I answer on five things: EREBUS, the Threat
 var HANDOFF = "I hear you. That runs past the record I carry at this door — it belongs in the live room, with the real me on the line. Tap the link below to step in. In the room, tap the message field, then tap your keyboard's microphone and speak — I answer there out loud.";
 var ROOM_URL = "https://muse.ai/s/first-contact-the-experience-public-oxu7pxjxguxblj0/K9gQXg-EGcgwPzmOfMVAQMsZT-1wuEU__n65tshYH0k";
 var RELAY_URL = "https://first-contact-relay.onrender.com";
+var BRIDGE_URL = "https://princess.tail67f365.ts.net/bridge";
 var VOICE_URL = "https://princess.tail67f365.ts.net";
 var VOICE_KEY = "fcv-7f3a9c51e8b24d6a";
 var relaySession = "s" + Math.random().toString(36).slice(2) + Date.now().toString(36);
@@ -615,7 +616,7 @@ function runChain(sentences, closed){
 function liveBridgeAnswer(q){
   setState("THINKING");
   var my = turnSeq;
-  fetch(RELAY_URL + "/ask", {
+  fetch(BRIDGE_URL + "/ask", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ session: relaySession, message: q })
@@ -638,7 +639,7 @@ function liveBridgeAnswer(q){
           if (chainOpen){ chainClose(); } else { showHandoff(); }
           return;
         }
-        fetch(RELAY_URL + "/answer?id=" + encodeURIComponent(data.id))
+        fetch(BRIDGE_URL + "/answer?id=" + encodeURIComponent(data.id))
         .then(function(r){ return r.json(); })
         .then(function(a){
           if (my !== turnSeq) return;
