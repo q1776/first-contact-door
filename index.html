@@ -380,6 +380,7 @@ var recStartTimer = null;
 var convoMode = false;
 var silentStreak = 0;
 var recGotFinal = false;
+var lastInterim = "";
 var recStoppedByUser = false;
 var clipWanted = false;
 var currentSrc = "";
@@ -1073,6 +1074,7 @@ function startListening(){
   if (!R){ micUnavailable(); return; }
   stopClip();
   recGotFinal = false;
+  lastInterim = "";
   recStoppedByUser = false;
   recStarted = false;
   recognition = new R();
@@ -1085,8 +1087,8 @@ function startListening(){
       if (e.results[i].isFinal) finalText += e.results[i][0].transcript;
       else interim += e.results[i][0].transcript;
     }
-    if (interim) showInterim(interim);
-    if (finalText){
+    if (interim){ showInterim(interim); lastInterim = interim; }
+    if (finalText && !recGotFinal){
       recGotFinal = true;
       silentStreak = 0;
       clearInterim();
@@ -1094,6 +1096,26 @@ function startListening(){
       micBtn.classList.remove("live");
       setState("PRESENT");
       answer(finalText);
+    }
+  };
+  recognition.onspeechend = function(){
+    /* Perceived-lag cut: the recognizer's final result trails the
+       end of speech by a few hundred milliseconds. The last interim
+       at speech-end is the recognizer's best full guess, so the turn
+       fires on it immediately; the trailing final is then ignored
+       (recGotFinal guard in onresult). The transcript shows exactly
+       the text that was asked. Browsers without onspeechend keep
+       the original final-result path. */
+    if (!recGotFinal && lastInterim && lastInterim.trim()){
+      recGotFinal = true;
+      silentStreak = 0;
+      clearInterim();
+      listening = false;
+      micBtn.classList.remove("live");
+      setState("PRESENT");
+      var q = lastInterim;
+      lastInterim = "";
+      answer(q);
     }
   };
   recognition.onstart = function(){
