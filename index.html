@@ -422,6 +422,8 @@ function showHandoff(){
 var chainActive = false;
 var chainUrls = [];
 var chainIdx = 0;
+var chainClosed = true;
+var turnSeq = 0;
 
 function splitSentences(text){
   var parts = String(text).match(/[^.!?]+[.!?]+["']?|\S[^.!?]*$/g) || [String(text)];
@@ -496,9 +498,10 @@ var chainTotal = 0;
 function chainStep(){
   if (!chainActive) return;
   if (chainIdx >= chainUrls.length){
-    if (chainIdx < chainTotal){
-      /* Later pieces are still being fetched (priority firing);
-         wait for them instead of ending the chain early. */
+    if (chainIdx < chainTotal || !chainClosed){
+      /* Later pieces are still being fetched (priority firing) or
+         the relay stream has not finished; wait instead of ending
+         the chain early. */
       setTimeout(chainStep, 150);
       return;
     }
@@ -549,7 +552,31 @@ function leadSplit(piece){
   return [w.slice(0, 4).join(" "), w.slice(4).join(" ")];
 }
 function speakChain(sentences){
+  runChain(sentences, true);
+}
+function startChain(sentences){
+  runChain(sentences, false);
+}
+/* Append pieces to a running open chain (relay streaming): their
+   renders fire immediately, in order, behind the pieces already
+   queued. */
+function chainAppend(sentences){
+  if (!chainActive) return;
+  var flat = [];
+  for (var k = 0; k < sentences.length; k++){
+    var pcs = clauseSplit(sentences[k]);
+    for (var m = 0; m < pcs.length; m++) flat.push(pcs[m]);
+  }
+  chainTotal += flat.length;
+  for (var i = 0; i < flat.length; i++) chainUrls.push(chainFetch(normalizeSpoken(flat[i])));
+}
+function chainClose(){
+  chainClosed = true;
+  chainStep();
+}
+function runChain(sentences, closed){
   chainActive = true;
+  chainClosed = closed;
   chainIdx = 0;
   chainUrls = [];
   var flat = [];
@@ -582,24 +609,87 @@ function speakChain(sentences){
 }
 function liveAnswer(q){
   setState("THINKING");
-  var answered = false;
+  var my = turnSeq;
   fetch(RELAY_URL + "/chat", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ session: relaySession, message: q })
-  }).then(function(r){ return r.json(); })
-  .then(function(data){
-    answered = true;
-    var chunks = (data && data.chunks) ? data.chunks : [];
-    var text = chunks.join(" ");
-    if (!text){ showHandoff(); return; }
-    addTurn("COMMANDER VIGIL", text, null, false);
-    speakChain(chunks);
+  }).then(function(r){
+    var ct = r.headers.get("Content-Type") || "";
+    if (ct.indexOf("ndjson") > -1 && r.body && r.body.getReader){
+      return readRelayStream(r, my);
+    }
+    return r.json().then(function(data){
+      if (my !== turnSeq) return;
+      var chunks = (data && data.chunks) ? data.chunks : [];
+      var text = chunks.join(" ");
+      if (!text){ showHandoff(); return; }
+      addTurn("COMMANDER VIGIL", text, null, false);
+      speakChain(chunks);
+    });
   })
   .catch(function(){
-    answered = true;
+    if (my !== turnSeq) return;
     showHandoff();
   });
+}
+
+/* The relay streams the answer as NDJSON lines: each chunk line is
+   a speakable piece, rendered the moment it lands while the rest
+   is still generating. The transcript turn grows with the stream.
+   A superseded stream (the visitor spoke again) stops mid-flight. */
+function readRelayStream(r, my){
+  var reader = r.body.getReader();
+  var decoder = new TextDecoder();
+  var buf = "";
+  var acc = "";
+  var turnEl = null;
+  var gotAny = false;
+  function handleLine(line){
+    if (!line || my !== turnSeq) return;
+    var msg = null;
+    try { msg = JSON.parse(line); } catch(e){ return; }
+    if (msg.t === "chunk" && msg.text){
+      gotAny = true;
+      acc = acc ? acc + " " + msg.text : msg.text;
+      if (!turnEl){
+        turnEl = addTurn("COMMANDER VIGIL", acc, null, false);
+        startChain([msg.text]);
+      } else {
+        turnEl.querySelector("p").textContent = acc;
+        scrollTranscript();
+        chainAppend([msg.text]);
+      }
+    } else if (msg.t === "done"){
+      chainClose();
+    } else if (msg.t === "final"){
+      var chunks = msg.chunks || [];
+      if (!gotAny && chunks.length){
+        gotAny = true;
+        addTurn("COMMANDER VIGIL", chunks.join(" "), null, false);
+        speakChain(chunks);
+      } else {
+        chainClose();
+      }
+    }
+  }
+  function pump(){
+    return reader.read().then(function(res){
+      if (my !== turnSeq){ try { reader.cancel(); } catch(e){} return; }
+      if (res.done){
+        if (buf.trim()) handleLine(buf.trim());
+        if (gotAny) chainClose();
+        else if (my === turnSeq) showHandoff();
+        return;
+      }
+      buf += decoder.decode(res.value, { stream: true });
+      var lines = buf.split("\n");
+      buf = lines.pop();
+      for (var i = 0; i < lines.length; i++) handleLine(lines[i].trim());
+      return pump();
+    });
+  }
+  return pump();
 }
 
 function addTurn(who, text, label, isVisitor){
@@ -781,6 +871,7 @@ function answer(raw){
   var q = (raw || "").trim();
   if (!q) return;
   stopClip();
+  turnSeq++;
   chainActive = false;
   chainUrls = [];
   clearInterim();
