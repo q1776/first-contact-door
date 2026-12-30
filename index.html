@@ -607,6 +607,56 @@ function runChain(sentences, closed){
   }
   chainStep();
 }
+/* Real-wire bridge: the question is queued at the relay for the
+   ACTUAL Commander, whose answer returns by polling and is spoken
+   — never printed. Boundary and cap answers come back instantly in
+   the normal shape and are handled like any other turn. If no
+   answer lands within 150 s the escape panel takes over. */
+function liveBridgeAnswer(q){
+  setState("THINKING");
+  var my = turnSeq;
+  fetch(RELAY_URL + "/ask", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ session: relaySession, message: q })
+  }).then(function(r){ return r.json(); })
+  .then(function(data){
+    if (my !== turnSeq) return;
+    if (data && data.chunks){
+      var text = data.chunks.join(" ");
+      if (!text){ showHandoff(); return; }
+      addTurn("COMMANDER VIGIL", text, null, false);
+      speakChain(data.chunks);
+      return;
+    }
+    if (data && data.queued && data.id){
+      var deadline = Date.now() + 150000;
+      var poll = function(){
+        if (my !== turnSeq) return;
+        if (Date.now() > deadline){ showHandoff(); return; }
+        fetch(RELAY_URL + "/answer?id=" + encodeURIComponent(data.id))
+        .then(function(r){ return r.json(); })
+        .then(function(a){
+          if (my !== turnSeq) return;
+          if (a && a.ready && a.text){
+            speakChain(splitSentences(a.text));
+          } else {
+            setTimeout(poll, 1200);
+          }
+        })
+        .catch(function(){ setTimeout(poll, 2000); });
+      };
+      poll();
+      return;
+    }
+    showHandoff();
+  })
+  .catch(function(){
+    if (my !== turnSeq) return;
+    showHandoff();
+  });
+}
+
 function liveAnswer(q){
   setState("THINKING");
   var my = turnSeq;
@@ -912,7 +962,7 @@ function answer(raw){
     commanderTurn(ACK, CLIP_ACK, null);
     return;
   }
-  liveAnswer(q);
+  liveBridgeAnswer(q);
 }
 
 /* ---------- The conversation loop ---------- */
