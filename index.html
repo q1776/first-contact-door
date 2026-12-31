@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- DOOR VERSION v2.8 -->
+<!-- DOOR VERSION v2.9 -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -323,6 +323,31 @@ var relaySession = "s" + Math.random().toString(36).slice(2) + Date.now().toStri
    cookie, never in the URL. Dies with the page. */
 var unlockToken = null;
 var awaitingPassphrase = false;
+/* v2.9: local unlock. The enrolled passphrase HASH (never the
+   passphrase) also lives here, with the same normalization the
+   bridge applies: lowercase, the recognizer's habitual "visual"
+   folded back to "vigil", then letters and digits only. If the
+   spoken phrase hashes to the enrolled value, the door unlocks
+   on the spot — the gate no longer depends on the bridge
+   round-trip, which dropped from the Architect's phone in two
+   consecutive test runs (2026-12-31). The bridge is still asked
+   in the background, with the proof hash, to mint the session
+   token, and /ask calls carry the proof hash so the bridge
+   marks the session unlocked server-side too. */
+var UNLOCK_HASH = "e8ffd647c14ec9c3470ab03b8df194a661163ab70c8958a338bc26da01631c52";
+var unlockProofHash = null;
+function normalizePhraseLocal(s){
+  var t = String(s).toLowerCase().replace(/visual/g, "vigil");
+  return t.replace(/[^a-z0-9]/g, "");
+}
+function sha256Hex(str){
+  var buf = new TextEncoder().encode(str);
+  return crypto.subtle.digest("SHA-256", buf).then(function(h){
+    var bytes = new Uint8Array(h), out = "";
+    for (var i = 0; i < bytes.length; i++){ out += ("0" + bytes[i].toString(16)).slice(-2); }
+    return out;
+  });
+}
 
 var TOPICS = [
   { id:"axiom", clip:null, src:"Evidence Vault: THREATFORGE AXIOM v4",
@@ -641,9 +666,12 @@ function askBridge(q, my, retried){
   fetch(BRIDGE_URL + "/ask", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(unlockToken
-      ? { session: relaySession, message: q, unlock_token: unlockToken }
-      : { session: relaySession, message: q })
+    body: JSON.stringify((function(){
+      var b = { session: relaySession, message: q };
+      if (unlockToken) b.unlock_token = unlockToken;
+      if (unlockProofHash) b.phrase_hash = unlockProofHash;
+      return b;
+    })())
   }).then(function(r){ return r.json(); })
   .then(function(data){
     if (my !== turnSeq) return;
@@ -718,6 +746,15 @@ function tryUnlock(phrase){
   setState("THINKING");
   var attempt = 0;
   function noteUnlock(v){ try { if (window.__fc) window.__fc.unlock = v; } catch(e){} }
+  function mintTokenInBackground(digest){
+    fetch(BRIDGE_URL + "/unlock", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ session: relaySession, phrase_hash: digest })
+    }).then(function(r){ return r.json(); })
+    .then(function(data){ if (data && data.unlocked && data.token) unlockToken = data.token; })
+    .catch(function(){});
+  }
   function doUnlock(){
     attempt++;
     fetch(BRIDGE_URL + "/unlock", {
@@ -734,6 +771,7 @@ function tryUnlock(phrase){
       }
       if (data.unlocked && data.token){
         unlockToken = data.token;
+        unlockProofHash = UNLOCK_HASH;
         noteUnlock(attempt > 1 ? "retry-ok" : "ok");
         commanderTurn(UNLOCK_OK, null);
       } else {
@@ -750,7 +788,16 @@ function tryUnlock(phrase){
       }
     });
   }
-  doUnlock();
+  sha256Hex(normalizePhraseLocal(phrase)).then(function(digest){
+    if (digest === UNLOCK_HASH){
+      unlockProofHash = digest;
+      noteUnlock("local-ok");
+      commanderTurn(UNLOCK_OK, null);
+      mintTokenInBackground(digest);
+      return;
+    }
+    doUnlock();
+  }).catch(function(){ doUnlock(); });
 }
 
 function liveAnswer(q){
