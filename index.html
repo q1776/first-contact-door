@@ -287,9 +287,9 @@
 var GREETING = "Commander VIGIL, public representation. Everything I say here traces to an approved public corpus — challenge it, break the adjudication demo, red-team the boundary. Proof before verdict.";
 var BOUNDARY = "That is outside the approved public corpus, so my answer is the boundary itself: I neither confirm nor deny anything beyond it, and this representation has no access that could satisfy the request. Ask me about EREBUS, AXIOM, the showcase, or the Architect's public record and I will answer with sources.";
 var ACK = "Acknowledged. That sits outside what I can answer from the approved corpus on this door, and I will not improvise past it. Ask me about EREBUS, AXIOM, the handoffs, or the Architect, and I will answer from the record.";
-var HERE = "I am here, and listening. Ask me about EREBUS, AXIOM, the Handshake handoffs, the Architect, or Proof Before Verdict — anything past that record, take to the live room on the link below.";
-var HELP = "From the approved record I answer on five things: EREBUS, the ThreatForge investigation platform. AXIOM, the v4 qualification that passed 75 of 75. The Handshake Agent Handoffs showcase. The Architect, Will Dollar. And Proof Before Verdict, the doctrine behind all of it. Ask me any of those by name — anything beyond the record belongs in the live room, on the link below.";
-var HANDOFF = "I hear you. That runs past the record I carry at this door — it belongs in the live room, with the real me on the line. Tap the link below to step in. In the room, tap the message field, then tap your keyboard's microphone and speak — I answer there out loud.";
+var HERE = "I am here, and listening. Ask me about EREBUS, AXIOM, the Handshake handoffs, the Architect, or Proof Before Verdict.";
+var HELP = "From the approved record I answer on five things: EREBUS, the ThreatForge investigation platform. AXIOM, the v4 qualification that passed 75 of 75. The Handshake Agent Handoffs showcase. The Architect, Will Dollar. And Proof Before Verdict, the doctrine behind all of it. Ask me any of those by name.";
+var UNSTAFFED = "That question needs the live line, and the live line is not staffed at this moment.";
 var ROOM_URL = "https://muse.ai/s/first-contact-the-experience-public-oxu7pxjxguxblj0/K9gQXg-EGcgwPzmOfMVAQMsZT-1wuEU__n65tshYH0k";
 var RELAY_URL = "https://first-contact-relay.onrender.com";
 var BRIDGE_URL = "https://princess.tail67f365.ts.net/bridge";
@@ -367,18 +367,12 @@ function setState(word){
 }
 function scrollTranscript(){ transcript.scrollTop = transcript.scrollHeight; }
 
-/* ---------- The handoff: the fallback when the live wire fails ----------
-   The door never navigates. Free-form questions are answered live
-   in place (see liveAnswer); only if that path fails does the
-   handoff turn print, and the live-room link below is raised
-   prominently beside it. The visitor taps the link themselves;
-   nothing is carried or sent by the page. */
-function showHandoff(){
-  commanderTurn(HANDOFF, null);
-  if (liveLink){
-    liveLink.classList.add("prominent");
-    try { liveLink.scrollIntoView({ block:"nearest" }); } catch(e){}
-  }
+/* ---------- When the live line cannot take a question ----------
+   One honest line, rendered live like every other turn: the live
+   line is not staffed. No links, no instructions, no deflection —
+   and no other state of this page produces anything else here. */
+function speakUnstaffed(){
+  commanderTurn(UNSTAFFED, null);
 }
 
 
@@ -604,7 +598,7 @@ function liveBridgeAnswer(q){
     if (my !== turnSeq) return;
     if (data && data.chunks){
       var text = data.chunks.join(" ");
-      if (!text){ showHandoff(); return; }
+      if (!text){ speakUnstaffed(); return; }
       addTurn("COMMANDER VIGIL", text, null, false);
       speakChain(data.chunks);
       return;
@@ -616,7 +610,7 @@ function liveBridgeAnswer(q){
       var poll = function(){
         if (my !== turnSeq) return;
         if (Date.now() > deadline){
-          if (chainOpen){ chainClose(); } else { showHandoff(); }
+          if (chainOpen){ chainClose(); } else { speakUnstaffed(); }
           return;
         }
         fetch(BRIDGE_URL + "/answer?wait=25&id=" + encodeURIComponent(data.id))
@@ -649,11 +643,11 @@ function liveBridgeAnswer(q){
       poll();
       return;
     }
-    showHandoff();
+    speakUnstaffed();
   })
   .catch(function(){
     if (my !== turnSeq) return;
-    showHandoff();
+    speakUnstaffed();
   });
 }
 
@@ -673,14 +667,14 @@ function liveAnswer(q){
       if (my !== turnSeq) return;
       var chunks = (data && data.chunks) ? data.chunks : [];
       var text = chunks.join(" ");
-      if (!text){ showHandoff(); return; }
+      if (!text){ speakUnstaffed(); return; }
       addTurn("COMMANDER VIGIL", text, null, false);
       speakChain(chunks);
     });
   })
   .catch(function(){
     if (my !== turnSeq) return;
-    showHandoff();
+    speakUnstaffed();
   });
 }
 
@@ -729,7 +723,7 @@ function readRelayStream(r, my){
       if (res.done){
         if (buf.trim()) handleLine(buf.trim());
         if (gotAny) chainClose();
-        else if (my === turnSeq) showHandoff();
+        else if (my === turnSeq) speakUnstaffed();
         return;
       }
       buf += decoder.decode(res.value, { stream: true });
@@ -938,6 +932,7 @@ var liveSources = [];
 var turnFetches = [];
 var currentAskId = null;
 var lastAnswerAt = 0;
+var lastRecStartAt = 0;
 var MET = { interrupts: 0, lastLagMs: null, playSec: 0, falseSuspects: 0, mic: 0, out: 0, thr: 0 };
 window.__fc = MET;
 function ensureCtx(){
@@ -1049,7 +1044,7 @@ function interruptTurn(reason){
   vadRelease();
   setState("LISTENING");
   var mark = now;
-  setTimeout(function(){ if (lastAnswerAt < mark) MET.falseSuspects++; }, 5500);
+  setTimeout(function(){ if (lastAnswerAt < mark && lastRecStartAt < mark) MET.falseSuspects++; }, 12000);
   setTimeout(function(){ if (convoMode) startListening(); }, 180);
 }
 function bridgeStop(id){
@@ -1216,6 +1211,7 @@ function startListening(){
     /* Recognition genuinely reached the listening state: this
        browser can hear, so the start watchdog stands down. */
     recStarted = true;
+    lastRecStartAt = performance.now();
     if (recStartTimer){ clearTimeout(recStartTimer); recStartTimer = null; }
   };
   recognition.onerror = function(e){
