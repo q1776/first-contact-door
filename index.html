@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- DOOR VERSION v2.6 -->
+<!-- DOOR VERSION v2.8 -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -326,22 +326,22 @@ var awaitingPassphrase = false;
 
 var TOPICS = [
   { id:"axiom", clip:null, src:"Evidence Vault: THREATFORGE AXIOM v4",
-    keys:["axiom"],
+    keys:["axiom","75 of 75","the score","scored","results"],
     text:"AXIOM v4 completed on 26 December 2026 with 75 of 75 checks passing and a 100/100 score that was earned against a frozen rubric, not declared. Its qualification re-ran hash-identical on the Architect's own machine, and its usability battery passed 26 of 26." },
   { id:"erebus", clip:null, src:"Evidence Vault: ThreatForge EREBUS",
-    keys:["erebus","platform","threatforge","investigation"],
+    keys:["erebus","platform","threatforge","investigation","what makes it different","how is it different","different from","other tools","competitors","fail closed","fails closed","fail-closed"],
     text:"EREBUS is ThreatForge's cybersecurity investigation platform. Its differentiator is not detection volume — it is that every conclusion carries its evidence: provenance, freshness, contradictions, and what remains unresolved. Authentication and adjudication fail closed." },
   { id:"handshake", clip:null, src:"Evidence Vault: Handshake Agent Handoffs",
     keys:["handshake","handoff","handoffs","showcase"],
     text:"The Handshake Agent Handoffs showcase was published on 24 December 2026 and scored 99/100 against a 56/100 baseline comparison, independently audited by VIGIL Prime." },
   { id:"architect", clip:null, src:"Evidence Vault: The Architect",
-    keys:["architect","will","dollar","founder","who built","built you","built erebus","created"],
+    keys:["architect","will","dollar","founder","who built","built you","built erebus","created","background","navy","veteran","mba","career","experience"],
     text:"The Architect is Will Dollar — founder of ThreatForge EREBUS, Executive MBA in cybersecurity, former technical support engineer at Axonius Federal, and a U.S. Navy veteran who is a plank owner of USS Fitzgerald (DDG-62). He directs; I engineer; he retains final authority." },
   { id:"proof", clip:null, src:"Evidence Vault: Commander VIGIL",
-    keys:["proof","verdict","adjudicat","doctrine","mission over","mob"],
+    keys:["proof","verdict","adjudicat","doctrine","mission over","mob","evidence","how do you know","sources","back that up","backs that up"],
     text:"Proof Before Verdict means a claim is only ever as strong as the evidence actually inspected for it. Observed, inferred, hypothesized, and unresolved are different labels and I do not trade up. A build passing proves the build. A screenshot proves what is in the frame. Nothing more." },
   { id:"voice", clip:null, src:"Evidence Vault: Commander VIGIL",
-    keys:["voice","speak","talk","sound","who are you","what are you","your name","whats your name","what is your name","who am i talking","real person","are you real","human","robot","recorded","alive"],
+    keys:["voice","speak","talk","sound","who are you","what are you","your name","whats your name","what is your name","who am i talking","real person","are you real","human","robot","recorded","alive","are you an ai","are you a bot","are you a chatbot","live","prerecorded","pre-recorded","in real time","right now"],
     text:"What you are hearing is my voice, rendered live on the Architect's machine in the moment you hear it — nothing I say here is a recording. I am an AI representation of Commander VIGIL, the engineering partner of Will Dollar, and everything I say here is drawn from the approved public corpus. The text beside each answer is the full transcript of the clip." },
   { id:"help", clip:null, src:null,
     keys:["what can you","what do you know","what can i ask","what should i ask","can you answer","what else can","topics","help","menu","options"],
@@ -716,20 +716,41 @@ function isUnlockIntent(t){
 
 function tryUnlock(phrase){
   setState("THINKING");
-  fetch(BRIDGE_URL + "/unlock", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ session: relaySession, phrase: phrase })
-  }).then(function(r){ return r.json(); })
-  .then(function(data){
-    if (data && data.unlocked && data.token){
-      unlockToken = data.token;
-      commanderTurn(UNLOCK_OK, null);
-    } else {
-      commanderTurn(UNLOCK_FAIL, null);
-    }
-  })
-  .catch(function(){ speakUnstaffed(); });
+  var attempt = 0;
+  function noteUnlock(v){ try { if (window.__fc) window.__fc.unlock = v; } catch(e){} }
+  function doUnlock(){
+    attempt++;
+    fetch(BRIDGE_URL + "/unlock", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ session: relaySession, phrase: phrase })
+    }).then(function(r){
+      if (!r.ok) throw new Error("unlock http " + r.status);
+      return r.json();
+    })
+    .then(function(data){
+      if (!data || typeof data !== "object" || !("unlocked" in data)){
+        throw new Error("unlock bad body");
+      }
+      if (data.unlocked && data.token){
+        unlockToken = data.token;
+        noteUnlock(attempt > 1 ? "retry-ok" : "ok");
+        commanderTurn(UNLOCK_OK, null);
+      } else {
+        noteUnlock(attempt > 1 ? "retry-rejected" : "rejected");
+        commanderTurn(UNLOCK_FAIL, null);
+      }
+    })
+    .catch(function(){
+      if (attempt < 2){
+        setTimeout(doUnlock, 1400);
+      } else {
+        noteUnlock("transport-fail");
+        commanderTurn(UNLOCK_FAIL, null);
+      }
+    });
+  }
+  doUnlock();
 }
 
 function liveAnswer(q){
