@@ -277,10 +277,6 @@
   </div>
   </template>
 
-  <!-- The voice player lives in the page itself, not in the template:
-       the greeting clip is loaded into it at page load, before any
-       tap, so the seal tap only has to call play() on a ready element. -->
-  <audio id="voicePlayer" preload="auto"></audio>
 
 
 
@@ -338,17 +334,12 @@ var BOUNDARY_KEYS = ["password","credential","ssh","source code","system prompt"
 
 var EXIT_PHRASES = ["that is all","that's all","that will be all","goodbye","good bye","end conversation","stop conversation","we are done","we're done","i am done","i'm done"];
 
-var CLIP_INTRO = null;
-var CLIP_ACK = null;
-var CLIP_BOUNDARY = null;
-var CLIP_LIVEACK = null;
 
 /* ---------- State ---------- */
 var entered = false;
 var helloCount = 0;
 var playSeq = 0;
 var currentUrl = "";
-var blobCache = {};
 var failureNoticeShown = false;
 var pendingNotices = [];
 var listening = false;
@@ -383,7 +374,7 @@ function scrollTranscript(){ transcript.scrollTop = transcript.scrollHeight; }
    prominently beside it. The visitor taps the link themselves;
    nothing is carried or sent by the page. */
 function showHandoff(){
-  commanderTurn(HANDOFF, CLIP_ACK, null);
+  commanderTurn(HANDOFF, null);
   if (liveLink){
     liveLink.classList.add("prominent");
     try { liveLink.scrollIntoView({ block:"nearest" }); } catch(e){}
@@ -428,7 +419,6 @@ function speakLive(text){
    refused on a real tap test (2026-12-29 22:34 CST). Priming the
    real player with a silent clip inside the tap handler unlocks
    every later programmatic play() in the session. */
-var SILENCE_URI = "";
 var audioUnlocked = false;
 function unlockAudio(){
   if (audioUnlocked) return;
@@ -874,11 +864,10 @@ function matchTopic(t){
   return best;
 }
 
-function commanderTurn(text, clip, label){
+function commanderTurn(text, label){
   /* Live, never prerecorded (the Architect's order): every turn is
      rendered on the spot by the voice service, corpus answers
-     included. The clip argument is retained at call sites for the
-     record and is never played. */
+     included. No stored audio exists in this page. */
   addTurn("COMMANDER VIGIL", text, label, false);
   speakLive(text);
 }
@@ -899,11 +888,11 @@ function answer(raw){
     /* Closing words end the conversation; they are not a question
        for the room and are never handed off. */
     endConvo();
-    commanderTurn("Understood — I will close the conversation here. Tap the microphone to talk again.", CLIP_ACK, null);
+    commanderTurn("Understood — I will close the conversation here. Tap the microphone to talk again.", null);
     return;
   }
   if (isBoundary(t)){
-    commanderTurn(BOUNDARY, CLIP_BOUNDARY, "BOUNDARY");
+    commanderTurn(BOUNDARY, "BOUNDARY");
     return;
   }
   var hit = matchTopic(t);
@@ -913,20 +902,20 @@ function answer(raw){
          gets the full recorded greeting, later ones a short answer. */
       helloCount++;
       if (helloCount === 1){
-        commanderTurn(GREETING, CLIP_INTRO, "DISCLOSURE SHOWN");
+        commanderTurn(GREETING, "DISCLOSURE SHOWN");
       } else {
-        commanderTurn(HERE, null, null);
+        commanderTurn(HERE, null);
       }
       return;
     }
-    commanderTurn(hit.text, hit.clip, hit.src ? ("SOURCE: " + hit.src) : null);
+    commanderTurn(hit.text, hit.src ? ("SOURCE: " + hit.src) : null);
     return;
   }
   /* Free-form: not corpus, not an exit phrase \u2014 the live wire:
      the relay answers and the voice service renders the answer
      on the spot. Voice only: no typed input exists. */
   if (isExitPhrase(t)){
-    commanderTurn(ACK, CLIP_ACK, null);
+    commanderTurn(ACK, null);
     return;
   }
   if (STREAM_FREEFORM){ liveAnswer(q); } else { liveBridgeAnswer(q); }
