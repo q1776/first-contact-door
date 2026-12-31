@@ -589,6 +589,15 @@ function runChain(sentences, closed){
 function liveBridgeAnswer(q){
   setState("THINKING");
   var my = turnSeq;
+  askBridge(q, my, false);
+}
+
+/* One silent retry on a failed ask: two of the Architect's test
+   questions never reached the bridge at all (a dropped POST on the
+   phone's connection), and the door spoke the unstaffed line for a
+   line that was in fact staffed. A single retry 1.2 s later turns
+   a transient drop into a queued question. */
+function askBridge(q, my, retried){
   fetch(BRIDGE_URL + "/ask", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -643,12 +652,16 @@ function liveBridgeAnswer(q){
       poll();
       return;
     }
-    speakUnstaffed();
+    retryOrUnstaffed();
   })
   .catch(function(){
     if (my !== turnSeq) return;
-    speakUnstaffed();
+    retryOrUnstaffed();
   });
+  function retryOrUnstaffed(){
+    if (!retried){ setTimeout(function(){ if (my === turnSeq) askBridge(q, my, true); }, 1200); }
+    else speakUnstaffed();
+  }
 }
 
 function liveAnswer(q){
