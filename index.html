@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- DOOR VERSION v3.3 -->
+<!-- DOOR VERSION v3.4 -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -525,7 +525,9 @@ function playBlob(buf){
   node.buffer = buf;
   node.connect(masterGain);
   liveSources.push(node);
-  node.onended = function(){
+  var ended = false;
+  var advance = function(){
+    if (ended) return; ended = true;
     var ix = liveSources.indexOf(node);
     if (ix >= 0) liveSources.splice(ix, 1);
     chainPlaying = false;
@@ -533,10 +535,21 @@ function playBlob(buf){
     if (heldBuf){ var hb = heldBuf; heldBuf = null; playBlob(hb); return; }
     chainStep();
   };
+  node.onended = advance;
   setState("SPEAKING");
   vadWatchStart();
+  /* v3.4: iOS suspends the audio context mid-session (mic cycles,
+     interruptions) and nothing in the chain ever resumed it - a
+     node started into a suspended context never progresses and
+     its onended never fires, which wedged the one-voice lock and
+     killed every later answer in the session. Resume on every
+     piece, and run a watchdog that force-advances any piece whose
+     onended does not arrive, so one frozen piece can never end
+     the conversation again. */
+  if (actx.state === "suspended"){ try { actx.resume(); } catch(e){} }
   chainPlaying = true;
-  try { node.start(); } catch(e){ chainPlaying = false; chainStep(); }
+  try { node.start(); } catch(e){ chainPlaying = false; chainStep(); return; }
+  setTimeout(advance, Math.round((buf.duration || 5) * 1000) + 2500);
 }
 var chainTotal = 0;
 /* v3.3 one-voice lock: chainStep() is re-entrant (it is called by
