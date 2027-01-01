@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- DOOR VERSION v3.1 -->
+<!-- DOOR VERSION v3.2 -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -490,9 +490,11 @@ function chainFetch(text){
   var ctl = (typeof AbortController !== "undefined") ? new AbortController() : null;
   if (ctl) turnFetches.push(ctl);
   var timer = ctl ? setTimeout(function(){ ctl.abort(); }, 60000) : null;
+  var sayHeaders = { "Content-Type": "application/json", "X-Voice-Key": VOICE_KEY };
+  if (unlockProofHash) sayHeaders["X-Unlock-Hash"] = unlockProofHash;
   return fetch(VOICE_URL + "/say", {
     method: "POST",
-    headers: { "Content-Type": "application/json", "X-Voice-Key": VOICE_KEY },
+    headers: sayHeaders,
     body: JSON.stringify({ text: text }),
     signal: ctl ? ctl.signal : undefined
   }).then(function(r){
