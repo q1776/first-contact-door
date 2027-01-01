@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- DOOR VERSION v3.0 -->
+<!-- DOOR VERSION v3.1 -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -703,6 +703,7 @@ function askBridge(q, my, retried){
           }
           if (a && a.ready && a.text){
             currentAskId = null;
+            addTurn("COMMANDER VIGIL", a.text, null, false);
             if (chainOpen){
               var rest = a.text;
               if (leadText && rest.indexOf(leadText) === 0){
