@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- DOOR VERSION v3.2 -->
+<!-- DOOR VERSION v3.3 -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -528,16 +528,30 @@ function playBlob(buf){
   node.onended = function(){
     var ix = liveSources.indexOf(node);
     if (ix >= 0) liveSources.splice(ix, 1);
+    chainPlaying = false;
     if (my !== playSeq || !clipWanted) return;
+    if (heldBuf){ var hb = heldBuf; heldBuf = null; playBlob(hb); return; }
     chainStep();
   };
   setState("SPEAKING");
   vadWatchStart();
-  try { node.start(); } catch(e){ chainStep(); }
+  chainPlaying = true;
+  try { node.start(); } catch(e){ chainPlaying = false; chainStep(); }
 }
 var chainTotal = 0;
+/* v3.3 one-voice lock: chainStep() is re-entrant (it is called by
+   chainClose, by a 150 ms wait-timer, and by onended), and before
+   this lock nothing stopped it starting the next piece while the
+   current piece was still sounding - whenever the full answer
+   landed mid-lead, two renders played AT THE SAME TIME. Now a
+   piece that resolves while another is sounding is held, and it
+   starts only when the sounding piece ends. One voice at a time,
+   in code. */
+var chainPlaying = false;
+var heldBuf = null;
 function chainStep(){
   if (!chainActive) return;
+  if (chainPlaying) return;
   if (chainIdx >= chainUrls.length){
     if (chainIdx < chainTotal || !chainClosed){
       /* Later pieces are still being fetched (priority firing) or
@@ -555,6 +569,7 @@ function chainStep(){
   p.then(function(url){
     if (!chainActive) return;
     if (!url){ chainStep(); return; }
+    if (chainPlaying){ heldBuf = url; return; }
     playBlob(url);
   });
 }
@@ -616,6 +631,8 @@ function chainClose(){
   chainStep();
 }
 function runChain(sentences, closed){
+  chainPlaying = false;
+  heldBuf = null;
   chainActive = true;
   chainClosed = closed;
   chainIdx = 0;
